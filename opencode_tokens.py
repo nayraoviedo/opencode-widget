@@ -129,17 +129,93 @@ def texto(raiz):
     return "\n".join(lineas)
 
 
+def corto(n):
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)
+
+
+DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+COLORES = {"input": "#4C9AFF", "output": "#36B37E", "reasoning": "#FFAB00"}
+BG, CARD, FG, SUB = "#1E1F29", "#2A2C3A", "#F4F5F7", "#9AA0B4"
+
+
 def gui(raiz):
     import tkinter as tk
 
     win = tk.Tk()
     win.title("OpenCode tokens")
+    win.configure(bg=BG)
     win.attributes("-topmost", True)
-    lbl = tk.Label(win, justify="left", font=("monospace", 10), padx=10, pady=8)
-    lbl.pack()
+    win.resizable(False, False)
+
+    # Tarjetas HOY / SEMANA
+    fila = tk.Frame(win, bg=BG)
+    fila.pack(fill="x", padx=12, pady=(12, 6))
+    tarjetas = {}
+    for clave, titulo in (("hoy", "HOY"), ("semana", "SEMANA")):
+        c = tk.Frame(fila, bg=CARD, padx=14, pady=10)
+        c.pack(side="left", expand=True, fill="x", padx=4)
+        tk.Label(c, text=titulo, bg=CARD, fg=SUB, font=("sans-serif", 9, "bold")).pack(anchor="w")
+        num = tk.Label(c, text="-", bg=CARD, fg=FG, font=("sans-serif", 22, "bold"))
+        num.pack(anchor="w")
+        det = tk.Label(c, text="", bg=CARD, fg=SUB, font=("sans-serif", 8))
+        det.pack(anchor="w")
+        tarjetas[clave] = (num, det)
+
+    # Gráfico de barras apiladas
+    W, H = 400, 220
+    lienzo = tk.Canvas(win, width=W, height=H, bg=CARD, highlightthickness=0)
+    lienzo.pack(padx=16, pady=6)
+
+    # Leyenda
+    ley = tk.Frame(win, bg=BG)
+    ley.pack(pady=(0, 4))
+    for k, color in COLORES.items():
+        tk.Label(ley, text="\u25a0", fg=color, bg=BG).pack(side="left")
+        tk.Label(ley, text=k, fg=SUB, bg=BG, font=("sans-serif", 8)).pack(side="left", padx=(2, 10))
+    pie = tk.Label(win, text="", bg=BG, fg=SUB, font=("sans-serif", 8))
+    pie.pack(pady=(0, 8))
+
+    def dibujar(por_dia):
+        lienzo.delete("all")
+        hoy = datetime.now().date()
+        dias = [hoy - timedelta(days=i) for i in range(6, -1, -1)]
+        vacio = dict.fromkeys(CAMPOS, 0)
+        datos = [por_dia.get(d, vacio) for d in dias]
+        maximo = max([total(d) for d in datos] + [1])
+        izq, der, arr, aba = 14, 14, 26, 28
+        ancho_col = (W - izq - der) / 7
+        alto = H - arr - aba
+        for i, (dia, d) in enumerate(zip(dias, datos)):
+            x0 = izq + i * ancho_col + 8
+            x1 = izq + (i + 1) * ancho_col - 8
+            y = H - aba
+            for k, color in COLORES.items():
+                h = d[k] / maximo * alto
+                if h > 0:
+                    lienzo.create_rectangle(x0, y - h, x1, y, fill=color, outline="")
+                    y -= h
+            t = total(d)
+            lienzo.create_text((x0 + x1) / 2, y - 8, text=corto(t) if t else "", fill=FG, font=("sans-serif", 8))
+            etiqueta = DIAS[dia.weekday()]
+            es_hoy = dia == hoy
+            lienzo.create_text((x0 + x1) / 2, H - 14, text=etiqueta,
+                               fill=FG if es_hoy else SUB,
+                               font=("sans-serif", 9, "bold" if es_hoy else "normal"))
+        lienzo.create_line(izq, H - aba, W - der, H - aba, fill=SUB)
 
     def refrescar():
-        lbl.config(text=texto(raiz))
+        por_dia = calcular(raiz)
+        hoy, lunes, dia_hoy, semana = resumen(por_dia)
+        for clave, d in (("hoy", dia_hoy), ("semana", semana)):
+            num, det = tarjetas[clave]
+            num.config(text=f"{total(d):,}".replace(",", "."))
+            det.config(text=f"in {corto(d['input'])} · out {corto(d['output'])} · reas {corto(d['reasoning'])}")
+        dibujar(por_dia)
+        pie.config(text=f"Actualizado {datetime.now():%H:%M:%S}  ·  {raiz}")
         win.after(5000, refrescar)
 
     refrescar()
